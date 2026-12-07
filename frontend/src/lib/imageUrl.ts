@@ -2,9 +2,10 @@
 export const PRODUCT_IMAGE_PLACEHOLDER = '/images/products/placeholder.svg';
 
 function apiOrigin(): string {
-  const raw = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-  const origin = raw.replace(/\/api\/?$/i, '').trim();
-  return origin || 'http://localhost:5000';
+  // Dev: VITE_API_URL=http://localhost:5000/api  -> origin http://localhost:5000
+  // Docker/production behind nginx: VITE_API_URL=/api -> same-origin, empty origin
+  const raw = import.meta.env.VITE_API_URL ?? 'http://localhost:5000/api';
+  return raw.replace(/\/api\/?$/i, '').trim();
 }
 
 /** Lab data sometimes stores labels (e.g. `lingerie`) instead of real file paths */

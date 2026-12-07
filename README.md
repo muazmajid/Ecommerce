@@ -399,3 +399,73 @@ git push -u origin feature/your-feature-name
 **Group 2 — TRACE.PK**
 FAST NUCES Lahore · BS Software Engineering · Batch 24 · Section 4B
 Muhammad Huzaifa (24L‑3019) · Syed Saad Ali (24L‑2549) · Muhammad Abdullah Rasheed (24L‑3002)
+
+---
+
+## 10. Docker
+
+The whole stack (MySQL + seed + backend + nginx/frontend) runs from one command. Needs Docker Engine and the Compose plugin.
+
+```bash
+cp .env.docker.example .env        # then change the passwords / JWT_SECRET inside
+docker compose up -d --build
+```
+
+Open <http://localhost:8080> (change `WEB_PORT` in `.env`). Admin login at `/admin/login` uses `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`.
+
+| Service | What it is |
+|---|---|
+| `db` | MySQL 8. Creates the schema (`Database/mysql/schema.sql`) on first start. Data lives in the `db_data` volume. |
+| `seed` | Runs once after the DB is healthy: loads categories/products and creates the admin **only if the tables are empty**, then exits. |
+| `backend` | Express API (not published to the host). Uploaded images live in the `uploads` volume. |
+| `frontend` | nginx serving the built React app and proxying `/api` and `/uploads` to the backend. The only published port. |
+
+Useful commands:
+
+```bash
+docker compose ps                  # status / health
+docker compose logs -f backend     # follow logs
+docker compose down                # stop (keeps data)
+docker compose down -v             # stop AND delete database + uploads
+```
+
+> The Docker stack has its own database (the `db_data` volume). It is separate from any MySQL you installed on your machine for non-Docker development.
+
+---
+
+## 11. Jenkins CI/CD
+
+`Jenkinsfile` at the repo root defines the pipeline; `jenkins/` contains a ready-to-run Jenkins server.
+
+**Pipeline stages:** Checkout → Static checks (backend syntax, frontend `tsc` + build) → Build images → Smoke test (brings up the full stack and checks the site, API, database and admin login through nginx) → Push images → Deploy. Push and Deploy run only on `main`, and only when you set the `REGISTRY` / `DEPLOY` parameters.
+
+### Start Jenkins
+
+```bash
+cd jenkins
+docker compose up -d --build
+docker compose exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+Open <http://localhost:8081>, paste the password, choose **Select plugins to install → None** (the needed plugins are already baked in), and create your admin user.
+
+### Create the job
+
+1. **New Item** → name `tracepk` → **Pipeline**.
+2. **Pipeline → Definition:** *Pipeline script from SCM* → SCM *Git* → Repository URL `https://github.com/muazmajid/Ecommerce.git` → Branch `*/main` → Script Path `Jenkinsfile`.
+3. Save, then **Build Now**. (The first build ignores parameters; later builds show *Build with Parameters*.) The pipeline also polls GitHub every ~5 minutes.
+
+### Credentials (Manage Jenkins → Credentials → Global)
+
+| ID | Type | Used for |
+|---|---|---|
+| `registry-credentials` | Username with password | `docker push` (Docker Hub user + access token, or ECR) |
+| `deploy-ssh-key` | SSH username with private key | Deploy stage (SSH to the server) |
+
+### Build parameters
+
+| Parameter | Meaning |
+|---|---|
+| `REGISTRY` | Image namespace, e.g. `youruser`. Empty = build and test only, no push. |
+| `REGISTRY_LOGIN_HOST` | Registry host for login. Empty = Docker Hub. |
+| `DEPLOY` / `DEPLOY_HOST` / `DEPLOY_PATH` | Deploy over SSH to `user@host`; the folder needs `docker-compose.yml` and a `.env` with the production secrets. |

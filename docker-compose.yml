@@ -1,0 +1,87 @@
+# TRACE.PK - full stack: MySQL + seed + backend (Express) + frontend (nginx)
+#
+#   cp .env.docker.example .env      # then edit the secrets
+#   docker compose up -d --build
+#   open http://localhost:${WEB_PORT:-8080}
+#
+# Startup order:  db (healthy) -> seed (runs once, exits) -> backend (healthy) -> frontend
+#
+# `image:` names let CI push the built images to a registry and let a server
+# `docker compose pull` them; `build:` lets you build them locally.
+
+name: ${COMPOSE_PROJECT_NAME:-tracepk}
+
+x-backend-env: &backend-env
+  DB_HOST: db
+  DB_PORT: "3306"
+  DB_NAME: ${DB_NAME:-OnlineClothingBrand}
+  DB_USER: ${DB_USER:-tracepk}
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8080}
+  # MySQL 8 default auth over plain TCP needs this. Traffic stays on the
+  # private compose network (db is not published to the host).
+  DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+
+services:
+  db:
+    image: ${REGISTRY:-tracepk}/tracepk-db:${IMAGE_TAG:-latest}
+    build: ./Database/mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${DB_NAME:-OnlineClothingBrand}
+      MYSQL_USER: ${DB_USER:-tracepk}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      # 127.0.0.1 (TCP) on purpose: during first-run init the temporary server
+      # only listens on a socket, so this stays "unhealthy" until init is done.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  seed:
+    image: ${REGISTRY:-tracepk}/tracepk-backend:${IMAGE_TAG:-latest}
+    build: ./backend
+    restart: "no"
+    command: ["node", "scripts/seedIfEmpty.js"]
+    environment:
+      <<: *backend-env
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    image: ${REGISTRY:-tracepk}/tracepk-backend:${IMAGE_TAG:-latest}
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      PORT: "5000"
+    volumes:
+      - uploads:/app/public/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+
+  frontend:
+    image: ${REGISTRY:-tracepk}/tracepk-frontend:${IMAGE_TAG:-latest}
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db_data:
+  uploads:

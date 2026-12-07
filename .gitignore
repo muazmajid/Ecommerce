@@ -7,6 +7,7 @@
 **/.env
 **/.env.*
 !**/.env.example
+!.env.docker.example
 
 # JWT / cert / key material
 *.pem

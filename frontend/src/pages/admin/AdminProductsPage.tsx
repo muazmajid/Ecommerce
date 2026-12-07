@@ -34,8 +34,8 @@ export default function AdminProductsPage() {
         {
           category_id: editProduct.category_id,
           category_name: editProduct.category_name,
-          description: null,
-          image_url: null,
+          description: undefined,
+          image_url: undefined,
         },
         ...list,
       ];

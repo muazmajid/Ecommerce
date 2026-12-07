@@ -1,0 +1,22 @@
+# Jenkins server for TRACE.PK.   cd jenkins && docker compose up -d --build
+# UI: http://localhost:8081
+#
+# It talks to the HOST Docker daemon through the mounted socket (that is how
+# pipelines build images). Mounting the socket gives Jenkins root-equivalent
+# power on this machine - fine for a personal/dev box, lock it down for shared use.
+name: tracepk-jenkins
+
+services:
+  jenkins:
+    build: .
+    user: root
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  jenkins_home:
